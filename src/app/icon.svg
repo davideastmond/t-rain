@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <!-- Terrain T: a 3x3 grid of board tiles — the T is grass green,
+       the corners are water blue. Next.js serves this file as the
+       favicon automatically (src/app/icon.svg). -->
+  <defs>
+    <clipPath id="clip"><rect width="48" height="48" rx="9"/></clipPath>
+  </defs>
+  <g clip-path="url(#clip)">
+    <rect x="0" y="0" width="15" height="15" fill="#86c95e"/>
+    <rect x="16.5" y="0" width="15" height="15" fill="#86c95e"/>
+    <rect x="33" y="0" width="15" height="15" fill="#86c95e"/>
+    <rect x="0" y="16.5" width="15" height="15" fill="#2b6fd6"/>
+    <rect x="16.5" y="16.5" width="15" height="15" fill="#86c95e"/>
+    <rect x="33" y="16.5" width="15" height="15" fill="#2b6fd6"/>
+    <rect x="0" y="33" width="15" height="15" fill="#2b6fd6"/>
+    <rect x="16.5" y="33" width="15" height="15" fill="#86c95e"/>
+    <rect x="33" y="33" width="15" height="15" fill="#2b6fd6"/>
+  </g>
+</svg>
