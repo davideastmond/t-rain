@@ -964,10 +964,16 @@ export default function LocalGamePage() {
 
       <div className="flex flex-wrap items-center justify-center gap-3">
         <span className="rounded-full bg-neutral-800 px-3 py-1 text-sm">
-          Seed <span className="font-mono font-semibold">{game.seed}</span>
+          Seed{" "}
+          <span className="inline-block min-w-[9ch] text-left font-mono font-semibold">
+            {game.seed}
+          </span>
         </span>
         <span className="rounded-full bg-neutral-800 px-3 py-1 text-sm">
-          Biome <span className="font-semibold">{palette.label}</span>
+          Biome{" "}
+          <span className="inline-block min-w-[14ch] text-left font-semibold">
+            {palette.label}
+          </span>
         </span>
         <button
           type="button"
