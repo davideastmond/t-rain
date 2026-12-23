@@ -110,7 +110,9 @@ A few things testing taught us, baked into how the CPU plays:
 - **Local game** — against the CPU (Normal or Hard, picked before the
   game starts), or a friend on the same device (hotseat). Against the
   CPU, your win/loss record per tier is kept in this browser, and
-  rematches swap seats.
+  rematches swap seats. There's also a daily board: the seed is the
+  date, so everyone gets the same board each day, with a win streak
+  kept in this browser.
 - **Online game** — create a game from the home page and share the invite
   link. The server holds the game state, your opponent's traps stay
   hidden, and turns sync automatically. First player is random.
