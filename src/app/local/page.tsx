@@ -99,6 +99,19 @@ import {
 } from "@/lib/game/setup";
 import { suggestChokeTraps } from "@/lib/game/setup-choke";
 import {
+  dailyKey,
+  dailySeed,
+  dailyStreak,
+  EMPTY_DAILY,
+  getDailySnapshot,
+  getTodaySnapshot,
+  recordDaily,
+  saveDaily,
+  seedDailyKey,
+  subscribeDaily,
+  subscribeToday,
+} from "@/lib/daily";
+import {
   EMPTY_LADDER,
   emptyRecord,
   getLadderSnapshot,
@@ -228,6 +241,13 @@ export default function LocalGamePage() {
     getLadderSnapshot,
     () => EMPTY_LADDER,
   );
+  /** Daily-board record (this browser only), same external-store
+      pattern as the ladder. */
+  const daily = useSyncExternalStore(
+    subscribeDaily,
+    getDailySnapshot,
+    () => EMPTY_DAILY,
+  );
   /** Game instance the ladder already recorded, so a finished game
       counts exactly once however often the page re-renders. */
   const recordedForRef = useRef<number | null>(null);
@@ -257,13 +277,27 @@ export default function LocalGamePage() {
   const playing = game.phase === "playing";
   const finished = game.phase === "finished";
   const cpuTurn = cpuMode && playing && game.currentPlayer === cpuSeat;
+  /** Today's daily board, read through the external store (null on the
+      server — the prerender must not bake in a date). The Daily button
+      highlights whenever the current game is today's seed. */
+  const today = useSyncExternalStore(
+    subscribeToday,
+    getTodaySnapshot,
+    () => null,
+  );
+  const onDailyBoard = today !== null && game.seed === today.seed;
+  const todayResult = today ? daily[today.key] : undefined;
+  const streak = today ? dailyStreak(daily, today.key) : 0;
   const selectedPiece = selectedPieceId
     ? getPiece(game, selectedPieceId)
     : undefined;
 
   // A finished CPU game records once, guarded by the game instance —
   // "Replay this board" reuses the seed, so the seed alone can't tell
-  // two games apart. Hotseat games never count.
+  // two games apart. Hotseat games never count. A finished daily board
+  // also records against the board's date (the first result locks the
+  // day, so finishing after midnight still counts for that board);
+  // future-dated seeds don't record.
   useEffect(() => {
     if (!finished || !cpuMode || !game.winner) return;
     if (recordedForRef.current === gameId) return;
@@ -272,7 +306,21 @@ export default function LocalGamePage() {
     saveLadder(
       recordResult(getLadderSnapshot(), difficulty, winner === humanSeat),
     );
-  }, [finished, cpuMode, game.winner, gameId, difficulty, humanSeat]);
+    const dailyDateKey = seedDailyKey(game.seed);
+    if (dailyDateKey && dailyDateKey <= dailyKey(new Date())) {
+      const current = getDailySnapshot();
+      const next = recordDaily(current, dailyDateKey, winner === humanSeat);
+      if (next !== current) saveDaily(next);
+    }
+  }, [
+    finished,
+    cpuMode,
+    game.winner,
+    game.seed,
+    gameId,
+    difficulty,
+    humanSeat,
+  ]);
 
   const draftPieceCount = Object.keys(draftPieces).length;
   const neutralTrapCount = draftTraps.filter((p) => p.y === NEUTRAL_ROW).length;
@@ -982,6 +1030,19 @@ export default function LocalGamePage() {
         >
           🎲 New game
         </button>
+        <button
+          type="button"
+          onClick={() => newGame(dailySeed(new Date()))}
+          aria-pressed={onDailyBoard}
+          title={onDailyBoard ? "You're on today's board" : "Play today's board"}
+          className={`rounded-full px-4 py-1.5 text-sm font-semibold transition ${
+            onDailyBoard
+              ? "bg-emerald-600 text-white hover:bg-emerald-500"
+              : "bg-neutral-700 hover:bg-neutral-600"
+          }`}
+        >
+          📅 Daily board
+        </button>
         <form onSubmit={onSeedSubmit} className="flex items-center gap-2">
           <input
             value={seedText}
@@ -1046,6 +1107,18 @@ export default function LocalGamePage() {
           >
             Reset
           </button>
+        </p>
+      )}
+
+      {!playing && (
+        <p className="text-sm text-neutral-300">
+          📅 Daily board:{" "}
+          {todayResult === "win"
+            ? "won today"
+            : todayResult === "loss"
+              ? "lost today"
+              : "not played yet today"}
+          {streak > 0 && <> · 🔥 {streak}-day streak</>}
         </p>
       )}
 
