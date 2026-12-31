@@ -4,6 +4,7 @@ import {
   createApiGame,
   installRouteEnv,
   jsonOf,
+  postRequest,
 } from "@/lib/net/route-test-helpers";
 import { getGameStore } from "@/lib/net/games";
 
@@ -15,7 +16,8 @@ installRouteEnv();
 
 describe("POST /api/games", () => {
   it("creates a game and returns the creator's and invite links", async () => {
-    const res = await POST();
+    const res = await POST(postRequest("http://test/api/games"));
+
     expect(res.status).toBe(201);
     const body = await jsonOf(res);
     expect(body.yourSeat).toBe("south");
@@ -32,5 +34,26 @@ describe("POST /api/games", () => {
   it("returns distinct tokens for the two seats", async () => {
     const game = await createApiGame();
     expect(game.southToken).not.toBe(game.northToken);
+  });
+
+  it("stores the creator's display name from the body", async () => {
+    const res = await POST(
+      postRequest("http://test/api/games", { name: "  David " }),
+    );
+    expect(res.status).toBe(201);
+    const body = await jsonOf(res);
+    const stored = await getGameStore().load(body.gameId);
+    expect(stored!.seats.south.name).toBe("David");
+    expect(stored!.seats.north.name).toBeNull();
+  });
+
+  it("creates an unnamed game when the body has no usable name", async () => {
+    for (const body of [undefined, {}, { name: 42 }, { name: "  " }]) {
+      const res = await POST(postRequest("http://test/api/games", body));
+      expect(res.status).toBe(201);
+      const created = await jsonOf(res);
+      const stored = await getGameStore().load(created.gameId);
+      expect(stored!.seats.south.name).toBeNull();
+    }
   });
 });

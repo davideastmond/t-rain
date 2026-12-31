@@ -59,8 +59,13 @@ function tokenFromLink(link: string): string {
 }
 
 /** Create a game through POST /api/games; returns ids and both tokens. */
-export async function createApiGame(): Promise<ApiGame> {
-  const res = await createGamePost();
+export async function createApiGame(creatorName?: string): Promise<ApiGame> {
+  const res = await createGamePost(
+    postRequest(
+      "http://test/api/games",
+      creatorName === undefined ? undefined : { name: creatorName },
+    ),
+  );
   if (res.status !== 201) {
     throw new Error(`createApiGame: expected 201, got ${res.status}`);
   }

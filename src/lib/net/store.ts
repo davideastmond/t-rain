@@ -95,6 +95,12 @@ export interface SeatInfo {
   /** sha256 hex of the seat's bearer token. The raw token is never stored. */
   tokenHash: string;
   /**
+   * Display name the player chose for this seat, or null if unset (the
+   * UI falls back to "North"/"South"). Optional and editable any time;
+   * cleaned server-side by cleanDisplayName in games.ts.
+   */
+  name: string | null;
+  /**
    * ISO timestamp of the seat's last authenticated request (presence),
    * or null if the seat's link has never been opened. North starts null:
    * their first request is the lobby → setup join.

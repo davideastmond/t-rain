@@ -24,6 +24,11 @@ import { useParams, useSearchParams } from "next/navigation";
 import Board, { tileKey } from "@/components/Board";
 import SetupTray, { type SetupMode } from "@/components/SetupTray";
 import {
+  getRememberedName,
+  rememberName,
+  subscribeRememberedName,
+} from "@/lib/display-name";
+import {
   CHARACTERS,
   EXTRA_STEPS_POINTS,
   MAX_NEUTRAL_TRAPS,
@@ -64,6 +69,7 @@ import {
   fillSetupDraft,
   isInPieceZone,
   isInTrapZone,
+  otherPlayer,
 } from "@/lib/game/setup";
 import { suggestChokeTraps } from "@/lib/game/setup-choke";
 import type { SetupError } from "@/lib/game/setup";
@@ -118,62 +124,69 @@ function unclaimedPickupNote(pickups: Pickup[]): string | null {
   return `An unclaimed ${pickupPowerLabel(pickup.kind)} pickup sat at (${pickup.position.x}, ${pickup.position.y}).`;
 }
 
+/** Each seat's display name as the server reports it; null = unset. */
+type SeatNames = Record<PlayerId, string | null>;
+
+/** What to call a player: their display name, else North/South. */
+function seatLabel(names: SeatNames, player: PlayerId): string {
+  return names[player] ?? playerLabel(player);
+}
+
+/** "🐱 David Cat" for a piece, or "A piece" if it can't be found. */
+function pieceWho(
+  state: GameState,
+  pieceId: string,
+  names: SeatNames,
+): string {
+  const piece = state.pieces.find((p) => p.id === pieceId);
+  return piece
+    ? `${CHARACTERS[piece.character].emoji} ${seatLabel(names, piece.owner)} ${CHARACTERS[piece.character].label}`
+    : "A piece";
+}
+
 /** Turn fresh poll/POST events into feed lines. Plain steps stay silent. */
 function describeEvents(
   events: NetEvent[],
   state: GameState,
+  names: SeatNames,
 ): string[] {
+  const label = (player: PlayerId) => seatLabel(names, player);
   const lines: string[] = [];
   for (const event of events) {
     switch (event.type) {
       case "player-joined":
-        lines.push(`👋 ${playerLabel(event.player)} joined the game.`);
+        lines.push(`👋 ${label(event.player)} joined the game.`);
         break;
       case "setup-submitted":
-        lines.push(`🔒 ${playerLabel(event.player)} locked in their setup.`);
+        lines.push(`🔒 ${label(event.player)} locked in their setup.`);
         break;
       case "trap-triggered": {
-        const victim = state.pieces.find((p) => p.id === event.victimPieceId);
-        const who = victim
-          ? `${CHARACTERS[victim.character].emoji} ${playerLabel(victim.owner)} ${CHARACTERS[victim.character].label}`
-          : "A piece";
+        const who = pieceWho(state, event.victimPieceId, names);
         lines.push(`💥 ${who} stepped on a trap and was eliminated!`);
         break;
       }
       case "shield-blocked": {
-        const piece = state.pieces.find((p) => p.id === event.pieceId);
-        const who = piece
-          ? `${CHARACTERS[piece.character].emoji} ${playerLabel(piece.owner)} ${CHARACTERS[piece.character].label}`
-          : "A piece";
+        const who = pieceWho(state, event.pieceId, names);
         lines.push(`🛡️ ${who}'s shield absorbed the trap! The trap is spent.`);
         break;
       }
       case "scored": {
-        const piece = state.pieces.find((p) => p.id === event.pieceId);
-        const who = piece
-          ? `${CHARACTERS[piece.character].emoji} ${playerLabel(piece.owner)} ${CHARACTERS[piece.character].label}`
-          : "A piece";
+        const who = pieceWho(state, event.pieceId, names);
         lines.push(
-          `🎉 ${who} crossed! ${playerLabel(event.player)}: ${event.scores[event.player]}/${PIECES_TO_WIN}.`,
+          `🎉 ${who} crossed! ${label(event.player)}: ${event.scores[event.player]}/${PIECES_TO_WIN}.`,
         );
         break;
       }
       case "turn-ended":
-        lines.push(`⏭ ${playerLabel(event.player)} ended their turn.`);
+        lines.push(`⏭ ${label(event.player)} ended their turn.`);
         break;
       case "nerfed": {
-        const victim = state.pieces.find((p) => p.id === event.targetPieceId);
-        const who = victim
-          ? `${CHARACTERS[victim.character].emoji} ${playerLabel(victim.owner)} ${CHARACTERS[victim.character].label}`
-          : "A piece";
-        lines.push(`⚡ ${playerLabel(event.player)}'s nerf eliminates ${who}!`);
+        const who = pieceWho(state, event.targetPieceId, names);
+        lines.push(`⚡ ${label(event.player)}'s nerf eliminates ${who}!`);
         break;
       }
       case "box-collected": {
-        const piece = state.pieces.find((p) => p.id === event.pieceId);
-        const who = piece
-          ? `${CHARACTERS[piece.character].emoji} ${playerLabel(piece.owner)} ${CHARACTERS[piece.character].label}`
-          : "A piece";
+        const who = pieceWho(state, event.pieceId, names);
         if (event.outcome === "extra-steps") {
           lines.push(
             `🎁 ${who} opened a mystery box: +${EXTRA_STEPS_POINTS} free steps this turn!`,
@@ -198,23 +211,20 @@ function describeEvents(
         break;
       }
       case "piece-drowned": {
-        const piece = state.pieces.find((p) => p.id === event.pieceId);
-        const who = piece
-          ? `${CHARACTERS[piece.character].emoji} ${playerLabel(piece.owner)} ${CHARACTERS[piece.character].label}`
-          : "A piece";
+        const who = pieceWho(state, event.pieceId, names);
         lines.push(`🌊 ${who} drowned — it ended its turn on water!`);
         break;
       }
       case "terraformed":
         lines.push(
-          `🌍 ${playerLabel(event.player)} terraformed (${event.position.x}, ${event.position.y}) into plains!`,
+          `🌍 ${label(event.player)} terraformed (${event.position.x}, ${event.position.y}) into plains!`,
         );
         break;
       case "forfeited":
-        lines.push(`🏳 ${playerLabel(event.player)} forfeited the game.`);
+        lines.push(`🏳 ${label(event.player)} forfeited the game.`);
         break;
       case "game-finished":
-        lines.push(`🏆 ${playerLabel(event.winner)} wins the game!`);
+        lines.push(`🏆 ${label(event.winner)} wins the game!`);
         break;
       case "game-created":
       case "step":
@@ -236,6 +246,13 @@ function GameClient() {
   const [opponentSeenAgoSec, setOpponentSeenAgoSec] = useState<number | null>(
     null,
   );
+  // Display names from the server (null per seat until set). The ref
+  // mirrors the state so feed narration inside applyServerState — a
+  // stable callback — always reads the freshest names.
+  const [names, setNames] = useState<SeatNames>({ north: null, south: null });
+  const namesRef = useRef<SeatNames>({ north: null, south: null });
+  /** Name-editor draft; null until typed in (see nameValue below). */
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(() =>
     searchParams.get("t")
       ? null
@@ -290,6 +307,14 @@ function GameClient() {
     setMuted(!muted);
   }
 
+  // The name remembered on this device, offered as the editor's
+  // starting value when this seat has no name yet.
+  const rememberedName = useSyncExternalStore(
+    subscribeRememberedName,
+    getRememberedName,
+    () => "",
+  );
+
   const pushFeed = useCallback((lines: string[]) => {
     if (lines.length === 0) return;
     setFeed((prev) => [...prev, ...lines].slice(-8));
@@ -305,7 +330,7 @@ function GameClient() {
       }
       if (events.length > 0) {
         lastEventSeqRef.current = events[events.length - 1].seq;
-        pushFeed(describeEvents(events, state));
+        pushFeed(describeEvents(events, state, namesRef.current));
         const armed = soundsArmedRef.current;
         soundsArmedRef.current = true;
         if (armed) playNetEventSounds(events, state, seat);
@@ -372,6 +397,12 @@ function GameClient() {
     versionRef.current = body.version;
     setSeat(body.seat);
     setOpponentSeenAgoSec(body.opponentSeenAgoSec);
+    if (body.names) {
+      // Before applyServerState, so feed lines from this poll already
+      // use the freshest names.
+      namesRef.current = body.names;
+      setNames(body.names);
+    }
     if (body.changed) {
       setSetupEndsAt(body.setupEndsAt ?? null);
       applyServerState(body.state, body.events ?? [], body.seat);
@@ -429,6 +460,22 @@ function GameClient() {
     } finally {
       setBusy(false);
     }
+  }
+
+  /** Save the name-editor draft as this seat's display name. */
+  async function saveName() {
+    if (!seat) return;
+    const value = nameDraft ?? names[seat] ?? rememberedName;
+    const data = await postAction("name", { name: value });
+    if (!data) return;
+    const fresh = data.names as SeatNames | undefined;
+    if (fresh) {
+      namesRef.current = fresh;
+      setNames(fresh);
+    }
+    setNameDraft(null);
+    // Remember it on this device so the next game starts named.
+    rememberName(fresh?.[seat] ?? "");
   }
 
   const inSetup = netState?.phase === "setup";
@@ -816,6 +863,12 @@ function GameClient() {
     ? Math.max(0, Math.round((Date.parse(setupEndsAt) - now) / 1000))
     : null;
 
+  const opponent = otherPlayer(seat);
+  const label = (player: PlayerId) => seatLabel(names, player);
+  // What the name editor shows: the typed draft once touched, else
+  // this seat's saved name, else the name remembered on this device.
+  const nameValue = nameDraft ?? names[seat] ?? rememberedName;
+
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-5xl flex-col items-center gap-5 bg-neutral-950 px-4 py-10 text-neutral-100">
       <header className="text-center">
@@ -826,12 +879,14 @@ function GameClient() {
             className="font-semibold"
             style={{ color: PLAYER_COLORS[seat] }}
           >
-            {playerLabel(seat)}
+            {names[seat]
+              ? `${names[seat]} (${playerLabel(seat)})`
+              : playerLabel(seat)}
           </span>
           {opponentSeenAgoSec !== null && !finished && (
             <span>
               {" "}
-              · opponent{" "}
+              · {names[opponent] ?? "opponent"}{" "}
               {opponentSeenAgoSec < 15 ? (
                 <span className="text-emerald-400">online</span>
               ) : (
@@ -840,6 +895,28 @@ function GameClient() {
             </span>
           )}
         </p>
+        <div className="mt-3 flex items-center justify-center gap-2">
+          <input
+            type="text"
+            value={nameValue}
+            onChange={(event) => setNameDraft(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") void saveName();
+            }}
+            placeholder="Your name (optional)"
+            aria-label="Your display name"
+            maxLength={24}
+            className="w-44 rounded-full bg-neutral-800 px-3 py-1.5 text-sm text-neutral-100 placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+          />
+          <button
+            type="button"
+            onClick={saveName}
+            disabled={busy || nameValue === (names[seat] ?? "")}
+            className="rounded-full bg-neutral-800 px-3 py-1.5 text-sm font-medium transition hover:bg-neutral-700 disabled:opacity-40"
+          >
+            Set name
+          </button>
+        </div>
         <button
           type="button"
           onClick={toggleMute}
@@ -920,8 +997,7 @@ function GameClient() {
 
       {inSetup && iSubmitted && !finished && (
         <p className="text-center text-sm text-neutral-300">
-          🔒 Your setup is locked in — waiting for{" "}
-          {playerLabel(seat === "south" ? "north" : "south")}…
+          🔒 Your setup is locked in — waiting for {label(opponent)}…
         </p>
       )}
 
@@ -1025,11 +1101,11 @@ function GameClient() {
         <section className="flex flex-col items-center gap-3 text-center">
           <p className="text-lg">
             <span style={{ color: PLAYER_COLORS.north }} className="font-bold">
-              North {netState.scores.north}
+              {label("north")} {netState.scores.north}
             </span>
             <span className="text-neutral-500"> / {PIECES_TO_WIN} · </span>
             <span style={{ color: PLAYER_COLORS.south }} className="font-bold">
-              South {netState.scores.south}
+              {label("south")} {netState.scores.south}
             </span>
             <span className="text-neutral-500"> / {PIECES_TO_WIN}</span>
           </p>
@@ -1045,19 +1121,19 @@ function GameClient() {
                       : undefined,
                   }}
                 >
-                  {netState.winner ? playerLabel(netState.winner) : ""}
+                  {netState.winner ? label(netState.winner) : ""}
                 </span>{" "}
                 wins the game!
               </p>
               <p className="max-w-md text-sm text-neutral-400">
                 Every hidden trap is now revealed on the board —{" "}
-                {playerLabel("north")} had{" "}
+                {label("north")} had{" "}
                 {
                   netState.traps.filter(
                     (t) => t.owner === "north" && !t.triggered,
                   ).length
                 }{" "}
-                that never fired, {playerLabel("south")} had{" "}
+                that never fired, {label("south")} had{" "}
                 {
                   netState.traps.filter(
                     (t) => t.owner === "south" && !t.triggered,
@@ -1080,7 +1156,7 @@ function GameClient() {
                       className="font-semibold"
                       style={{ color: PLAYER_COLORS[player] }}
                     >
-                      {playerLabel(player)}
+                      {label(player)}
                     </span>
                     <span>🎉 {netState.scores[player]} crossed</span>
                     <span>
@@ -1130,7 +1206,7 @@ function GameClient() {
                   className="font-semibold"
                   style={{ color: PLAYER_COLORS[netState.currentPlayer] }}
                 >
-                  {playerLabel(netState.currentPlayer)}
+                  {label(netState.currentPlayer)}
                 </span>{" "}
                 to move · Movement points:{" "}
                 <span className="font-mono font-semibold">
@@ -1267,7 +1343,7 @@ function GameClient() {
                 </div>
               ) : (
                 <p className="animate-pulse text-sm text-neutral-400">
-                  Waiting for {playerLabel(netState.currentPlayer)}…
+                  Waiting for {label(netState.currentPlayer)}…
                 </p>
               )}
             </>

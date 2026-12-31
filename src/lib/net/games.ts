@@ -49,8 +49,31 @@ export interface CreatedGame {
   tokens: Record<PlayerId, string>;
 }
 
-/** A fresh game: random seed (board, biome, first-player draw), two seats. */
-export function createNetGame(): CreatedGame {
+/** Longest display name kept; longer input is truncated, not rejected. */
+export const MAX_DISPLAY_NAME_LENGTH = 24;
+
+/**
+ * Clean a player-supplied display name for storage: non-strings and
+ * blank-after-trimming become null (unset), control characters become
+ * spaces (a name must never break a feed line), and the result is
+ * capped at MAX_DISPLAY_NAME_LENGTH. Idempotent — safe to re-clean.
+ */
+export function cleanDisplayName(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const cleaned = raw
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .trim()
+    .slice(0, MAX_DISPLAY_NAME_LENGTH)
+    .trim();
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+/**
+ * A fresh game: random seed (board, biome, first-player draw), two seats.
+ * The creator sits South and may bring a display name; North starts
+ * unnamed and can set one from the game page.
+ */
+export function createNetGame(creatorName?: string | null): CreatedGame {
   const tokens: Record<PlayerId, string> = {
     south: randomBytes(32).toString("hex"),
     north: randomBytes(32).toString("hex"),
@@ -62,10 +85,14 @@ export function createNetGame(): CreatedGame {
     state: createGame(randomInt(0, 1_000_000_000)),
     events: [{ seq: 1, at: now, type: "game-created" }],
     seats: {
-      south: { tokenHash: hashToken(tokens.south), lastSeenAt: now },
+      south: {
+        tokenHash: hashToken(tokens.south),
+        name: cleanDisplayName(creatorName),
+        lastSeenAt: now,
+      },
       // North hasn't opened their link yet; their first authenticated
       // request is the lobby → setup join (see the state route).
-      north: { tokenHash: hashToken(tokens.north), lastSeenAt: null },
+      north: { tokenHash: hashToken(tokens.north), name: null, lastSeenAt: null },
     },
     setupEndsAt: null,
     createdAt: now,
