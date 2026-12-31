@@ -3,9 +3,14 @@
 // The T-rain landing page: pick a local game (vs CPU or hotseat, on this
 // device) or an online game (human vs human, across browsers).
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 
+import {
+  getRememberedName,
+  rememberName,
+  subscribeRememberedName,
+} from "@/lib/display-name";
 import { PIECES_TO_WIN } from "@/lib/game/constants";
 
 export default function LandingPage() {
@@ -19,12 +24,28 @@ export default function LandingPage() {
   } | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Optional display name for online games, remembered on this device.
+  // The draft is null until typed in; until then the remembered name
+  // shows (and is what gets sent).
+  const rememberedName = useSyncExternalStore(
+    subscribeRememberedName,
+    getRememberedName,
+    () => "",
+  );
+  const [nameDraft, setNameDraft] = useState<string | null>(null);
+  const name = nameDraft ?? rememberedName;
 
   async function createOnlineGame() {
     setCreating(true);
     setError(null);
     try {
-      const res = await fetch("/api/games", { method: "POST" });
+      const trimmed = name.trim();
+      rememberName(trimmed);
+      const res = await fetch("/api/games", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: trimmed || undefined }),
+      });
       if (!res.ok) {
         setError("Couldn't create the online game — try again.");
         return;
@@ -101,14 +122,28 @@ export default function LandingPage() {
             opponent&apos;s traps stay hidden.
           </p>
           {!onlineGame ? (
-            <button
-              type="button"
-              onClick={createOnlineGame}
-              disabled={creating}
-              className="mt-1 rounded-full bg-emerald-600 px-6 py-2 text-sm font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-40"
-            >
-              {creating ? "Creating…" : "Create online game"}
-            </button>
+            <>
+              <input
+                type="text"
+                value={name}
+                onChange={(event) => setNameDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") void createOnlineGame();
+                }}
+                placeholder="Your name (optional)"
+                aria-label="Your display name"
+                maxLength={24}
+                className="w-full rounded-full bg-neutral-800 px-4 py-2 text-center text-sm text-neutral-100 placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              />
+              <button
+                type="button"
+                onClick={createOnlineGame}
+                disabled={creating}
+                className="mt-1 rounded-full bg-emerald-600 px-6 py-2 text-sm font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-40"
+              >
+                {creating ? "Creating…" : "Create online game"}
+              </button>
+            </>
           ) : (
             <div className="flex flex-col items-center gap-2">
               <p className="text-sm text-neutral-400">
