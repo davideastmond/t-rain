@@ -4,10 +4,12 @@ import { autoPlaceSetup } from "@/lib/game/setup";
 
 import {
   appendEvent,
+  cleanDisplayName,
   createNetGame,
   gameLink,
   getGameStore,
   hashToken,
+  MAX_DISPLAY_NAME_LENGTH,
   maybeAutoPlaceSetup,
   sanitizeForNetPlayer,
 } from "./games";
@@ -59,6 +61,45 @@ describe("createNetGame", () => {
     expect(tokens.south).not.toBe(tokens.north);
     expect(record.seats.south.tokenHash).toBe(hashToken(tokens.south));
     expect(record.seats.north.tokenHash).toBe(hashToken(tokens.north));
+    // No name given: both seats start unnamed.
+    expect(record.seats.south.name).toBeNull();
+    expect(record.seats.north.name).toBeNull();
+  });
+
+  it("stores the creator's display name on the south seat, cleaned", () => {
+    const { record } = createNetGame("  David  ");
+    expect(record.seats.south.name).toBe("David");
+    expect(record.seats.north.name).toBeNull();
+  });
+
+  it("treats a blank creator name as unset", () => {
+    const { record } = createNetGame("   ");
+    expect(record.seats.south.name).toBeNull();
+  });
+});
+
+describe("cleanDisplayName", () => {
+  it("passes a normal name through, trimmed", () => {
+    expect(cleanDisplayName("Sam")).toBe("Sam");
+    expect(cleanDisplayName("  Sam W. ")).toBe("Sam W.");
+  });
+
+  it("returns null for non-strings and blanks", () => {
+    expect(cleanDisplayName(undefined)).toBeNull();
+    expect(cleanDisplayName(null)).toBeNull();
+    expect(cleanDisplayName(42)).toBeNull();
+    expect(cleanDisplayName("")).toBeNull();
+    expect(cleanDisplayName("   ")).toBeNull();
+  });
+
+  it("caps overlong names instead of rejecting them", () => {
+    const long = "x".repeat(MAX_DISPLAY_NAME_LENGTH + 10);
+    expect(cleanDisplayName(long)).toBe("x".repeat(MAX_DISPLAY_NAME_LENGTH));
+  });
+
+  it("turns control characters into spaces", () => {
+    expect(cleanDisplayName("Da\nvid\t!")).toBe("Da vid !");
+    expect(cleanDisplayName("\n\t")).toBeNull();
   });
 });
 

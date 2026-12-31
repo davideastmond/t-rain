@@ -9,7 +9,8 @@
 //   is the per-seat filtered view (the opponent's untriggered traps never
 //   leave the server) and `events` are the log entries after lastEventSeq.
 // - Both shapes carry `opponentSeenAgoSec` (presence; null if the
-//   opponent's link was never opened).
+//   opponent's link was never opened) and `names` (each seat's display
+//   name, null when unset).
 // - Side effect: north's first authenticated request is the lobby → setup
 //   join — it starts the setup clock and bumps the version.
 
@@ -92,6 +93,10 @@ export async function GET(
     version: record.version,
     seat,
     opponentSeenAgoSec: seenAgoSec(record.seats[opponent].lastSeenAt),
+    names: {
+      north: record.seats.north.name ?? null,
+      south: record.seats.south.name ?? null,
+    },
   };
 
   if (Number.isFinite(clientVersion) && clientVersion === record.version) {

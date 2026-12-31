@@ -3,11 +3,20 @@
 // The creator takes the South seat; the North seat's link is for sharing.
 // Raw bearer tokens are returned exactly once, here — afterwards only
 // their hashes live in the game record.
+//
+// Optional JSON body: { name } — the creator's display name. A missing
+// or malformed body just means no name; creating a game never fails
+// over it.
 
 import { createNetGame, gameLink, getGameStore } from "@/lib/net/games";
 
-export async function POST() {
-  const { record, tokens } = createNetGame();
+export async function POST(request: Request) {
+  const body = (await request.json().catch(() => null)) as {
+    name?: unknown;
+  } | null;
+  const creatorName = typeof body?.name === "string" ? body.name : null;
+
+  const { record, tokens } = createNetGame(creatorName);
   const store = getGameStore();
   await store.create(record);
 

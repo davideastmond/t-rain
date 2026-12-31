@@ -47,12 +47,17 @@ export class MongoGameStore implements GameStore {
     const doc = await col.findOne({ _id: gameId });
     if (!doc) return null;
     // Rebuild without _id: only gameId (the same value) is exposed.
+    // Records written before display names existed lack seats.*.name;
+    // normalize to null so the rest of the server can trust the shape.
     return {
       gameId: doc.gameId,
       version: doc.version,
       state: doc.state,
       events: doc.events,
-      seats: doc.seats,
+      seats: {
+        north: { ...doc.seats.north, name: doc.seats.north.name ?? null },
+        south: { ...doc.seats.south, name: doc.seats.south.name ?? null },
+      },
       setupEndsAt: doc.setupEndsAt,
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,
